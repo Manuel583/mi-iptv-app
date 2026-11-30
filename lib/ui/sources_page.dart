@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../app_state.dart';
 import '../models.dart';
@@ -333,11 +334,18 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
       ),
       body: AbsorbPointer(
         absorbing: _busy,
-        child: ListView(
+        // Con mando o teclado: flecha abajo/arriba pasa al campo siguiente/anterior.
+        child: Shortcuts(
+          shortcuts: const <ShortcutActivator, Intent>{
+            SingleActivator(LogicalKeyboardKey.arrowDown): NextFocusIntent(),
+            SingleActivator(LogicalKeyboardKey.arrowUp): PreviousFocusIntent(),
+          },
+          child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
             TextField(
               controller: _name,
+                textInputAction: TextInputAction.next,
               decoration: const InputDecoration(
                 labelText: 'Nombre de la lista (opcional)',
                 border: OutlineInputBorder(),
@@ -347,6 +355,7 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
             if (type == SourceType.m3uUrl)
               TextField(
                 controller: _url,
+                textInputAction: TextInputAction.next,
                 keyboardType: TextInputType.url,
                 decoration: const InputDecoration(
                   labelText: 'Enlace de la lista M3U',
@@ -374,6 +383,7 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
             if (type == SourceType.xtream) ...[
               TextField(
                 controller: _server,
+                textInputAction: TextInputAction.next,
                 keyboardType: TextInputType.url,
                 onChanged: _maybeExtractXtream,
                 decoration: const InputDecoration(
@@ -386,6 +396,7 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
               const SizedBox(height: 16),
               TextField(
                 controller: _user,
+                textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(
                   labelText: 'Usuario',
                   border: OutlineInputBorder(),
@@ -394,6 +405,7 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
               const SizedBox(height: 16),
               TextField(
                 controller: _pass,
+                textInputAction: TextInputAction.next,
                 obscureText: !_showPass,
                 decoration: InputDecoration(
                   labelText: 'Contraseña',
@@ -442,6 +454,7 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
             ),
             TextField(
               controller: _epg,
+                textInputAction: TextInputAction.next,
               keyboardType: TextInputType.url,
               decoration: const InputDecoration(
                 labelText: 'Enlace XMLTV adicional (opcional)',
@@ -462,6 +475,7 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
               onPressed: _busy ? null : _save,
             ),
           ],
+        ),
         ),
       ),
     );
