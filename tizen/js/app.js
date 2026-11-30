@@ -754,7 +754,47 @@
     }
     var el = $('form');
     el.innerHTML = html;
+    bindInputs();
     scrollFormToFocus();
+  }
+
+  /**
+   * El teclado de la tele no siempre avisa con una tecla al pulsar "Hecho": a veces
+   * solo se cierra y el campo pierde el cursor. Por eso también se vigila cuándo el
+   * campo deja de estar activo, para no quedarse "atascado" escribiendo.
+   */
+  function bindInputs() {
+    var inputs = $('form').querySelectorAll('input');
+    for (var k = 0; k < inputs.length; k++) {
+      (function (input) {
+        var i = parseInt(input.id.slice(3), 10);
+        input.addEventListener('blur', function () {
+          if (!form || !form.editing || form.index !== i || form.closing) return;
+          // Se cerró el teclado sin pasar por nuestras teclas: terminar y saltar al siguiente.
+          form.editing = false;
+          readInputs();
+          if (!form.cancelled) moveForm(1);
+          form.cancelled = false;
+        });
+        input.addEventListener('keyup', function (e) {
+          // Algunos teclados solo envían "Hecho" al soltar la tecla.
+          if (!form || !form.editing || form.index !== i) return;
+          var c = e.keyCode;
+          if (c === KEY.DONE) finishEditing(true);
+          else if (c === KEY.CANCEL) finishEditing(false);
+        });
+      })(inputs[k]);
+    }
+  }
+
+  /** Termina de escribir en el campo actual y, si se pide, salta al siguiente. */
+  function finishEditing(advance) {
+    if (!form || !form.editing) return;
+    form.closing = true;
+    stopEditing();
+    form.closing = false;
+    form.cancelled = false;
+    if (advance) moveForm(1);
   }
 
   function scrollFormToFocus() {
@@ -810,18 +850,21 @@
       var c = e.keyCode;
       if (c === KEY.DONE || c === KEY.CANCEL || c === KEY.ENTER || c === KEY.BACK || c === KEY.ESC) {
         e.preventDefault();
-        stopEditing();
-        if (c !== KEY.CANCEL && c !== KEY.BACK && c !== KEY.ESC) moveForm(1);
+        finishEditing(c !== KEY.CANCEL && c !== KEY.BACK && c !== KEY.ESC);
         return;
       }
       if (c === KEY.UP || c === KEY.DOWN) {
-        // En el PC: salir del campo y moverse.
+        // Teclado ya cerrado (o PC): salir del campo y moverse.
         e.preventDefault();
-        stopEditing();
+        finishEditing(false);
         moveForm(c === KEY.UP ? -1 : 1);
       }
       return;
     }
+    // Si un campo se quedó activo sin estar escribiendo, se suelta para que las
+    // flechas del mando muevan la selección y no vuelvan a ese campo.
+    var act = document.activeElement;
+    if (act && act.tagName === 'INPUT') { form.closing = true; act.blur(); form.closing = false; }
     if (a === 'up') return moveForm(-1);
     if (a === 'down') return moveForm(1);
     if (a === 'chup') return moveForm(-5);
@@ -833,6 +876,7 @@
         var input = $('in-' + form.index);
         if (input) {
           form.editing = true;
+          form.cancelled = false;
           input.focus();
           try { input.setSelectionRange(input.value.length, input.value.length); } catch (err) { /* nada */ }
         }
