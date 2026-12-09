@@ -261,6 +261,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   bool _controls = true;
   Timer? _hideTimer;
+  // Pantalla bloqueada (como Netflix o Disney+): ni el ratón ni los toques
+  // sacan los controles. Solo aparece un candado para desbloquear.
+  bool _locked = false;
+  bool _unlockHint = false;
+  Timer? _unlockHintTimer;
   bool _banner = true;
   Timer? _bannerTimer;
 
@@ -397,6 +402,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
     _hideTimer?.cancel();
     _bannerTimer?.cancel();
+    _unlockHintTimer?.cancel();
     _reconnectTimer?.cancel();
     _watchdog?.cancel();
     _cacheTimer?.cancel();
@@ -1235,6 +1241,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   // ------------------------------------------------------------ Interfaz
 
   void _showBanner() {
+    if (_locked) return;
     _bannerTimer?.cancel();
     setState(() => _banner = true);
     _bannerTimer = Timer(const Duration(seconds: 4), () {
@@ -1258,13 +1265,46 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   void _showControls() {
+    if (_locked) return;
     if (!_controls) setState(() => _controls = true);
     _scheduleHide();
   }
 
   void _toggleControls() {
+    if (_locked) {
+      _showUnlockHint();
+      return;
+    }
     setState(() => _controls = !_controls);
     if (_controls) _scheduleHide();
+  }
+
+  void _lock() {
+    _hideTimer?.cancel();
+    _bannerTimer?.cancel();
+    setState(() {
+      _locked = true;
+      _controls = false;
+      _banner = false;
+    });
+    _showUnlockHint();
+  }
+
+  void _unlock() {
+    _unlockHintTimer?.cancel();
+    setState(() {
+      _locked = false;
+      _unlockHint = false;
+    });
+    _showControls();
+  }
+
+  void _showUnlockHint() {
+    _unlockHintTimer?.cancel();
+    if (!_unlockHint) setState(() => _unlockHint = true);
+    _unlockHintTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _unlockHint = false);
+    });
   }
 
   Future<void> _toggleFullscreen() async {
@@ -1277,6 +1317,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   Future<void> _toggleMini() async {
     if (!_isWindows) return;
+    if (_locked) {
+      _unlockHintTimer?.cancel();
+      _locked = false;
+      _unlockHint = false;
+    }
     if (_mini) {
       await _restoreWindow();
       if (mounted) setState(() => _mini = false);
@@ -1327,8 +1372,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       return KeyEventResult.ignored;
     }
     final k = e.logicalKey;
+    if (_locked) {
+      // Bloqueada: B o Esc desbloquean; las demás teclas siguen funcionando
+      // (volumen, pausa...) pero sin sacar los controles.
+      if (k == LogicalKeyboardKey.keyB || k == LogicalKeyboardKey.escape) {
+        _unlock();
+        return KeyEventResult.handled;
+      }
+      _showUnlockHint();
+    }
     _showControls();
-    if (k == LogicalKeyboardKey.arrowDown ||
+    if (k == LogicalKeyboardKey.keyB) {
+      if (!_mini) _lock();
+    } else if (k == LogicalKeyboardKey.arrowDown ||
         k == LogicalKeyboardKey.pageDown ||
         k == LogicalKeyboardKey.channelDown) {
       _changeChannel(1);
@@ -1598,15 +1654,17 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final (now, next) = app.nowNext(_channel);
     return MouseRegion(
       onHover: (_) => _showControls(),
-      cursor: _controls ? MouseCursor.defer : SystemMouseCursors.none,
+      cursor: _controls || _unlockHint
+          ? MouseCursor.defer
+          : SystemMouseCursors.none,
       child: Stack(
         children: [
           Positioned.fill(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: _toggleControls,
-              onDoubleTap: _isWindows ? _toggleFullscreen : null,
-              onVerticalDragEnd: (d) {
+              onDoubleTap: _isWindows && !_locked ? _toggleFullscreen : null,
+              onVerticalDragEnd: _locked ? null : (d) {
                 final v = d.primaryVelocity ?? 0;
                 if (v < -250) {
                   _changeChannel(1);
@@ -1647,7 +1705,39 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             Positioned(top: 0, left: 0, right: 0, child: _topBar(now, next)),
           if (_controls)
             Positioned(left: 0, right: 0, bottom: 0, child: _bottomBar()),
+          if (_locked && _unlockHint)
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + 24,
+              left: 0,
+              right: 0,
+              child: Center(child: _unlockButton()),
+            ),
         ],
+      ),
+    );
+  }
+
+  Widget _unlockButton() {
+    return Material(
+      color: Colors.black87,
+      shape: const StadiumBorder(),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: _unlock,
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.lock_open, color: Colors.white),
+              SizedBox(width: 10),
+              Text(
+                'Pantalla bloqueada | Pulsa para desbloquear (B)',
+                style: TextStyle(color: Colors.white, fontSize: 15),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1730,6 +1820,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                 onPressed: _toggleLiveCaptions,
               ),
             ),
+          IconButton(
+            tooltip: 'Bloquear pantalla (B)',
+            color: Colors.white,
+            icon: const Icon(Icons.lock_outline),
+            onPressed: _lock,
+          ),
           if (!_isLocal)
             IconButton(
               tooltip: app.isFavorite(_channel)
