@@ -356,7 +356,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _player.stream.track.listen((_) {
         if (mounted) setState(() {});
       }),
-      _player.stream.videoParams.listen(_fitRenderSize),
+      _player.stream.videoParams.listen((v) {
+        _fitRenderSize(v);
+        // Vídeo nuevo (otro canal o tras reconectar): volver a leer sus fps.
+        _stats.resetFps();
+      }),
     ]);
     if (app.settings.showStats || app.settings.matchRefreshRate) {
       _stats.addListener(_onStats);

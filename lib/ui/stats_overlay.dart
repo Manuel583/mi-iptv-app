@@ -72,7 +72,20 @@ class PlaybackStats extends ChangeNotifier {
     }
   }
 
+  bool _busy = false;
+
+  // Nunca dos lecturas a la vez: si una tarda, la siguiente se salta.
   Future<void> _poll() async {
+    if (_busy || _disposed) return;
+    _busy = true;
+    try {
+      await _read();
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _read() async {
     final p = player.platform;
     if (p is! NativePlayer) return;
     double d(String s) => double.tryParse(s) ?? 0;
