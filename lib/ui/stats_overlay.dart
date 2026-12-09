@@ -122,7 +122,7 @@ class PlaybackStats extends ChangeNotifier {
       _framesSince = now;
     }
 
-    if (_ticks++ % 3 == 0) {
+    if (_ticks++ % 5 == 0) {
       final info = await DisplayRate.current();
       hz = info.hz;
       modes = info.modes;

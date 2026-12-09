@@ -228,11 +228,21 @@ class _Win {
     );
   }
 
+  // La lista de modos se guarda: recorrerla entera pide a Windows cientos
+  // de modos uno a uno y puede tardar casi un segundo, con la app parada.
+  // Antes se hacía cada 3 segundos y la imagen se congelaba cada poco.
+  static List<double>? _modes;
+  static int _modesW = 0, _modesH = 0;
+
   static DisplayInfo info() {
     final dm = calloc<Uint8>(_devModeSize);
     try {
       final cur = _read(dm, _enumCurrentSettings);
       if (cur == null) return const DisplayInfo(0, []);
+      final cached = _modes;
+      if (cached != null && _modesW == cur.w && _modesH == cur.h) {
+        return DisplayInfo(cur.hz.toDouble(), cached);
+      }
       final modes = <double>{};
       for (var i = 0; i < 2000; i++) {
         final m = _read(dm, i);
@@ -242,6 +252,9 @@ class _Win {
         }
       }
       final list = modes.toList()..sort();
+      _modes = list;
+      _modesW = cur.w;
+      _modesH = cur.h;
       return DisplayInfo(cur.hz.toDouble(), list);
     } finally {
       calloc.free(dm);
