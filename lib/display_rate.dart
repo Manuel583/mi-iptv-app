@@ -7,6 +7,7 @@
 // o al cerrar la app.
 import 'dart:ffi';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
@@ -138,7 +139,7 @@ class DisplayRate {
             .toList();
         return DisplayInfo(((m['hz'] ?? 0) as num).toDouble(), modes);
       }
-      if (_isWindows) return _Win.info();
+      if (_isWindows) return await _Win.info();
     } catch (e) {
       debugPrint('Hercios: $e');
     }
@@ -150,7 +151,7 @@ class DisplayRate {
   static Future<double> match(double fps) async {
     try {
       if (_isAndroid) return await NativeBridge.matchFrameRate(fps);
-      if (_isWindows) return _Win.match(fps);
+      if (_isWindows) return await _Win.match(fps);
     } catch (e) {
       debugPrint('Igualar hercios: $e');
     }
@@ -228,32 +229,60 @@ class _Win {
     );
   }
 
-  static DisplayInfo info() {
+  // La lista de modos se guarda: recorrerla entera pide a Windows cientos
+  // de modos uno a uno y puede tardar casi un segundo. Antes se hacía cada
+  // 3 segundos en el hilo que pinta la app y la imagen se congelaba cada
+  // poco. Ahora se recorre una sola vez, aparte, sin parar la app.
+  static List<double>? _modes;
+  static int _modesW = 0, _modesH = 0;
+
+  static ({int w, int h, int bits, int hz})? _current() {
     final dm = calloc<Uint8>(_devModeSize);
     try {
-      final cur = _read(dm, _enumCurrentSettings);
-      if (cur == null) return const DisplayInfo(0, []);
-      final modes = <double>{};
-      for (var i = 0; i < 2000; i++) {
-        final m = _read(dm, i);
-        if (m == null) break;
-        if (m.w == cur.w && m.h == cur.h && m.hz > 1) {
-          modes.add(m.hz.toDouble());
-        }
-      }
-      final list = modes.toList()..sort();
-      return DisplayInfo(cur.hz.toDouble(), list);
+      return _read(dm, _enumCurrentSettings);
     } finally {
       calloc.free(dm);
     }
   }
 
+  /// Hercios que admite la pantalla con resolución [w]x[h]. Es lento:
+  /// se llama en un hilo aparte (Isolate.run).
+  static List<double> _enumModes(int w, int h) {
+    final dm = calloc<Uint8>(_devModeSize);
+    try {
+      final modes = <double>{};
+      for (var i = 0; i < 2000; i++) {
+        final m = _read(dm, i);
+        if (m == null) break;
+        if (m.w == w && m.h == h && m.hz > 1) modes.add(m.hz.toDouble());
+      }
+      return modes.toList()..sort();
+    } finally {
+      calloc.free(dm);
+    }
+  }
+
+  static Future<DisplayInfo> info() async {
+    final cur = _current();
+    if (cur == null) return const DisplayInfo(0, []);
+    final cached = _modes;
+    if (cached != null && _modesW == cur.w && _modesH == cur.h) {
+      return DisplayInfo(cur.hz.toDouble(), cached);
+    }
+    final w = cur.w, h = cur.h;
+    final list = await Isolate.run(() => _enumModes(w, h));
+    _modes = list;
+    _modesW = w;
+    _modesH = h;
+    return DisplayInfo(cur.hz.toDouble(), list);
+  }
+
   static String _list(List<double> l) =>
       l.map((m) => m.round().toString()).join(' | ');
 
-  static double match(double fps) {
+  static Future<double> match(double fps) async {
     DisplayRate.lastNote = '';
-    final i = info();
+    final i = await info();
     final cands = matchingModes(fps, i.modes, i.hz, preferHigh: true);
     if (cands.isEmpty) {
       final want = [for (var n = 1; n * fps <= 500; n++) (n * fps).round()]

@@ -361,7 +361,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _player.stream.track.listen((_) {
         if (mounted) setState(() {});
       }),
-      _player.stream.videoParams.listen(_fitRenderSize),
+      _player.stream.videoParams.listen((v) {
+        _fitRenderSize(v);
+        // Vídeo nuevo (otro canal o tras reconectar): volver a leer sus fps.
+        _stats.resetFps();
+      }),
     ]);
     if (app.settings.showStats || app.settings.matchRefreshRate) {
       _stats.addListener(_onStats);
@@ -446,6 +450,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _shifted = false;
     _liveGap = 0;
     _cacheStart = _cacheEnd = _posSec = 0;
+    _stats.resetFps();
     if (!reconnecting) {
       _attempts = 0;
       _status = null;
@@ -530,9 +535,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final fps = _stats.fps;
     if (fps < 10 || (fps - _matchedFor).abs() < 0.01) return;
     // Si ya va bien con los hercios actuales, no se toca nada.
-    final now = syncFor(fps, _stats.hz).quality;
+    final sync = syncFor(fps, _stats.hz);
     _matchedFor = fps;
-    if (now == SyncQuality.perfect) return;
+    if (sync.quality == SyncQuality.perfect) return;
+    // En el PC, cambiar los hercios apaga la pantalla un par de segundos
+    // y puede dejar la imagen congelada. Si la pantalla ya va tan rápida
+    // que cada fotograma se repite 4,5 veces o más (por ejemplo 240 Hz),
+    // la diferencia no se nota: se deja como está.
+    if (_isWindows && sync.highRate) return;
     final hz = await DisplayRate.match(fps);
     if (!mounted) return;
     setState(() => _matchedHz = hz > 0 ? hz : null);
@@ -1581,6 +1591,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
+    // Los datos completos solo se leen mientras la esquina se ve.
+    _stats.detailed = app.settings.showStats && _cast == null && _controls;
     Widget video = Video(
       controller: _video,
       fit: _fit,
