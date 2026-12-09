@@ -18,6 +18,7 @@ import '../native.dart';
 import '../recordings.dart';
 import 'cast_sheet.dart';
 import '../display_rate.dart';
+import '../win_window.dart';
 import 'common.dart';
 import 'stats_overlay.dart';
 import 'live_captions.dart';
@@ -288,6 +289,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   // Windows
   bool _mini = false;
   bool _fullscreen = false;
+  bool _fsBusy = false;
+  bool _maxBeforeFull = false; // estaba maximizada antes de pantalla completa
   Rect? _savedBounds;
   bool _wasMaximized = false;
 
@@ -432,7 +435,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     }
     if (_isWindows) {
       if (_mini) _restoreWindow();
-      if (_fullscreen) windowManager.setFullScreen(false);
+      if (_fullscreen) _exitFullscreen();
     }
     _player.dispose();
     _focus.dispose();
@@ -1308,11 +1311,57 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _toggleFullscreen() async {
-    if (!_isWindows) return;
-    if (_mini) await _toggleMini();
-    _fullscreen = !_fullscreen;
-    await windowManager.setFullScreen(_fullscreen);
+    if (!_isWindows || _fsBusy) return;
+    _fsBusy = true;
+    try {
+      if (_mini) await _toggleMini();
+      if (_fullscreen) {
+        await _exitFullscreen();
+      } else {
+        await _enterFullscreen();
+      }
+    } finally {
+      _fsBusy = false;
+    }
     if (mounted) setState(() {});
+  }
+
+  /// Espera (como mucho medio segundo) a que Windows termine de maximizar
+  /// o desmaximizar: window_manager solo lo pide y vuelve enseguida.
+  Future<void> _waitMaximized(bool want) async {
+    for (var i = 0; i < 20; i++) {
+      if (await windowManager.isMaximized() == want) return;
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+  }
+
+  /// Pantalla completa de verdad, sin barra de título ni bordes.
+  /// window_manager deja la barra de título si la ventana está maximizada,
+  /// así que antes se desmaximiza y al salir se vuelve a maximizar.
+  Future<void> _enterFullscreen() async {
+    _maxBeforeFull = await windowManager.isMaximized();
+    if (_maxBeforeFull) {
+      await windowManager.unmaximize();
+      await _waitMaximized(false);
+    }
+    await windowManager.setFullScreen(true);
+    WinWindow.fullscreenLook(true);
+    _fullscreen = true;
+  }
+
+  /// Sale de pantalla completa. Devuelve si la ventana estaba maximizada
+  /// antes; con [restoreMax] la vuelve a maximizar.
+  Future<bool> _exitFullscreen({bool restoreMax = true}) async {
+    _fullscreen = false;
+    WinWindow.fullscreenLook(false);
+    await windowManager.setFullScreen(false);
+    final wasMax = _maxBeforeFull;
+    _maxBeforeFull = false;
+    if (wasMax && restoreMax) {
+      await windowManager.maximize();
+      await _waitMaximized(true);
+    }
+    return wasMax;
   }
 
   Future<void> _toggleMini() async {
@@ -1327,13 +1376,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       if (mounted) setState(() => _mini = false);
       return;
     }
-    if (_fullscreen) {
-      _fullscreen = false;
-      await windowManager.setFullScreen(false);
-    }
+    var wasMax = false;
+    if (_fullscreen) wasMax = await _exitFullscreen(restoreMax: false);
     _savedBounds = await windowManager.getBounds();
-    _wasMaximized = await windowManager.isMaximized();
-    if (_wasMaximized) await windowManager.unmaximize();
+    _wasMaximized = wasMax || await windowManager.isMaximized();
+    if (await windowManager.isMaximized()) {
+      await windowManager.unmaximize();
+      await _waitMaximized(false);
+    }
     await windowManager.setTitleBarStyle(
       TitleBarStyle.hidden,
       windowButtonVisibility: false,
@@ -1351,7 +1401,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     await windowManager.setTitleBarStyle(TitleBarStyle.normal);
     await windowManager.setMinimumSize(const Size(400, 300));
     if (_savedBounds != null) await windowManager.setBounds(_savedBounds);
-    if (_wasMaximized) await windowManager.maximize();
+    if (_wasMaximized) {
+      await windowManager.maximize();
+      await _waitMaximized(true);
+    }
   }
 
   Future<void> _enterPip() async {
