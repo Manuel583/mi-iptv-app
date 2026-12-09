@@ -42,6 +42,20 @@ class PlaybackStats extends ChangeNotifier {
   int _frames = 0;
   DateTime _framesSince = DateTime.now();
 
+  /// true solo mientras la esquina se ve. Cada lectura al reproductor
+  /// se hace en el mismo hilo que pinta la app: si el reproductor está
+  /// ocupado (por ejemplo esperando a la red), la app entera se queda
+  /// parada esperando. Por eso, con la esquina oculta solo se leen los
+  /// fps hasta conocerlos, y después nada.
+  bool detailed = false;
+  double _lastEst = 0;
+
+  /// Vuelve a averiguar los fps (al cambiar de canal).
+  void resetFps() {
+    fps = 0;
+    _lastEst = 0;
+  }
+
   void start() {
     SchedulerBinding.instance.addTimingsCallback(_onTimings);
     _timer = Timer.periodic(const Duration(seconds: 1), (_) => _poll());
@@ -64,6 +78,25 @@ class PlaybackStats extends ChangeNotifier {
     double d(String s) => double.tryParse(s) ?? 0;
     int i(String s) => int.tryParse(s) ?? 0;
 
+    if (!detailed) {
+      if (fps >= 10) return; // Ya se saben: no se molesta al reproductor.
+      final cont = d(await _get(p, 'container-fps'));
+      if (cont > 0) {
+        fps = cont;
+      } else {
+        // La estimada solo vale cuando se repite en dos lecturas seguidas.
+        final est = d(await _get(p, 'estimated-vf-fps'));
+        if (est >= 10 && (est - _lastEst).abs() < 0.05) fps = est;
+        _lastEst = est;
+      }
+      if (fps >= 10) {
+        final info = await DisplayRate.current();
+        hz = info.hz;
+        modes = info.modes;
+        if (!_disposed) notifyListeners();
+      }
+      return;
+    }
     final est = d(await _get(p, 'estimated-vf-fps'));
     final cont = d(await _get(p, 'container-fps'));
     // La cifra del contenedor es la oficial; la estimada sirve si falta.
