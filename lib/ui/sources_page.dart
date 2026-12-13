@@ -10,6 +10,7 @@ import '../models.dart';
 import '../parsers.dart';
 import 'common.dart';
 import 'sync_page.dart';
+import 'tv_remote.dart';
 
 String _ago(DateTime? d) {
   if (d == null) return 'nunca';
@@ -347,141 +348,147 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
             SingleActivator(LogicalKeyboardKey.arrowUp): PreviousFocusIntent(),
           },
           child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              TextField(
-                controller: _name,
+          padding: const EdgeInsets.all(16),
+          children: [
+            TextField(
+              controller: _name,
                 textInputAction: TextInputAction.next,
+                onEditingComplete: () => TvRemote.next(context),
+              decoration: const InputDecoration(
+                labelText: 'Nombre de la lista (opcional)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (type == SourceType.m3uUrl)
+              TextField(
+                controller: _url,
+                textInputAction: TextInputAction.next,
+                onEditingComplete: () => TvRemote.next(context),
+                keyboardType: TextInputType.url,
                 decoration: const InputDecoration(
-                  labelText: 'Nombre de la lista (opcional)',
+                  labelText: 'Enlace de la lista M3U',
+                  hintText: 'https://…/lista.m3u',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            if (type == SourceType.m3uFile) ...[
+              OutlinedButton.icon(
+                icon: const Icon(Icons.folder_open),
+                label: Text(
+                  _fileName ??
+                      (widget.existing != null
+                          ? 'Sustituir por otro archivo'
+                          : 'Elegir archivo M3U'),
+                ),
+                onPressed: _pickFile,
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'El archivo se copia dentro de la aplicación, así que puedes borrarlo después. '
+                'Para cambiar su contenido, edita la lista y elige el archivo nuevo.',
+              ),
+            ],
+            if (type == SourceType.xtream) ...[
+              TextField(
+                controller: _server,
+                textInputAction: TextInputAction.next,
+                onEditingComplete: () => TvRemote.next(context),
+                keyboardType: TextInputType.url,
+                onChanged: _maybeExtractXtream,
+                decoration: const InputDecoration(
+                  labelText: 'Servidor',
+                  hintText: 'http://servidor.com:8080',
+                  helperText: 'También puedes pegar aquí el enlace completo con username y password',
                   border: OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 16),
-              if (type == SourceType.m3uUrl)
-                TextField(
-                  controller: _url,
-                  textInputAction: TextInputAction.next,
-                  keyboardType: TextInputType.url,
-                  decoration: const InputDecoration(
-                    labelText: 'Enlace de la lista M3U',
-                    hintText: 'https://…/lista.m3u',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              if (type == SourceType.m3uFile) ...[
-                OutlinedButton.icon(
-                  icon: const Icon(Icons.folder_open),
-                  label: Text(
-                    _fileName ??
-                        (widget.existing != null
-                            ? 'Sustituir por otro archivo'
-                            : 'Elegir archivo M3U'),
-                  ),
-                  onPressed: _pickFile,
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'El archivo se copia dentro de la aplicación, así que puedes borrarlo después. '
-                  'Para cambiar su contenido, edita la lista y elige el archivo nuevo.',
-                ),
-              ],
-              if (type == SourceType.xtream) ...[
-                TextField(
-                  controller: _server,
-                  textInputAction: TextInputAction.next,
-                  keyboardType: TextInputType.url,
-                  onChanged: _maybeExtractXtream,
-                  decoration: const InputDecoration(
-                    labelText: 'Servidor',
-                    hintText: 'http://servidor.com:8080',
-                    helperText: 'También puedes pegar aquí el enlace completo con username y password',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _user,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: 'Usuario',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _pass,
-                  textInputAction: TextInputAction.next,
-                  obscureText: !_showPass,
-                  decoration: InputDecoration(
-                    labelText: 'Contraseña',
-                    border: const OutlineInputBorder(),
-                    suffixIcon: IconButton(
-                      icon: Icon(
-                        _showPass ? Icons.visibility_off : Icons.visibility,
-                      ),
-                      onPressed: () => setState(() => _showPass = !_showPass),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                DropdownButtonFormField<String>(
-                  initialValue: _output,
-                  isExpanded: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Formato de emisión',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'ts',
-                      child: Text('MPEG-TS (.ts), recomendado'),
-                    ),
-                    DropdownMenuItem(value: 'm3u8', child: Text('HLS (.m3u8)')),
-                  ],
-                  onChanged: (v) => setState(() => _output = v ?? 'ts'),
-                ),
-              ],
-              const SizedBox(height: 24),
-              Text(
-                'Guía de programación (EPG)',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Usar la guía incluida en la lista'),
-                subtitle: Text(
-                  type == SourceType.xtream
-                      ? 'Se descarga del propio servidor'
-                      : 'Si la lista indica un enlace de guía (url-tvg)',
-                ),
-                value: _useIncludedEpg,
-                onChanged: (v) => setState(() => _useIncludedEpg = v),
-              ),
               TextField(
-                controller: _epg,
+                controller: _user,
                 textInputAction: TextInputAction.next,
-                keyboardType: TextInputType.url,
+                onEditingComplete: () => TvRemote.next(context),
                 decoration: const InputDecoration(
-                  labelText: 'Enlace XMLTV adicional (opcional)',
-                  hintText: 'https://…/guia.xml o .xml.gz',
+                  labelText: 'Usuario',
                   border: OutlineInputBorder(),
                 ),
               ),
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                icon: _busy
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.check),
-                label: Text(_busy ? 'Cargando canales…' : 'Guardar y cargar'),
-                onPressed: _busy ? null : _save,
+              const SizedBox(height: 16),
+              TextField(
+                controller: _pass,
+                textInputAction: TextInputAction.next,
+                onEditingComplete: () => TvRemote.next(context),
+                obscureText: !_showPass,
+                decoration: InputDecoration(
+                  labelText: 'Contraseña',
+                  border: const OutlineInputBorder(),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _showPass ? Icons.visibility_off : Icons.visibility,
+                    ),
+                    onPressed: () => setState(() => _showPass = !_showPass),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                initialValue: _output,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Formato de emisión',
+                  border: OutlineInputBorder(),
+                ),
+                items: const [
+                  DropdownMenuItem(
+                    value: 'ts',
+                    child: Text('MPEG-TS (.ts), recomendado'),
+                  ),
+                  DropdownMenuItem(value: 'm3u8', child: Text('HLS (.m3u8)')),
+                ],
+                onChanged: (v) => setState(() => _output = v ?? 'ts'),
               ),
             ],
-          ),
+            const SizedBox(height: 24),
+            Text(
+              'Guía de programación (EPG)',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Usar la guía incluida en la lista'),
+              subtitle: Text(
+                type == SourceType.xtream
+                    ? 'Se descarga del propio servidor'
+                    : 'Si la lista indica un enlace de guía (url-tvg)',
+              ),
+              value: _useIncludedEpg,
+              onChanged: (v) => setState(() => _useIncludedEpg = v),
+            ),
+            TextField(
+              controller: _epg,
+                textInputAction: TextInputAction.next,
+                onEditingComplete: () => TvRemote.next(context),
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: 'Enlace XMLTV adicional (opcional)',
+                hintText: 'https://…/guia.xml o .xml.gz',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 24),
+            FilledButton.icon(
+              icon: _busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.check),
+              label: Text(_busy ? 'Cargando canales…' : 'Guardar y cargar'),
+              onPressed: _busy ? null : _save,
+            ),
+          ],
+        ),
         ),
       ),
     );

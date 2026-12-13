@@ -14,6 +14,7 @@ import 'cloud_sync.dart';
 import 'scheduler.dart';
 import 'ui/home_page.dart';
 import 'ui/recorder_window.dart';
+import 'ui/tv_remote.dart';
 
 // ignore: unused_element
 AppLifecycleListener? _lifecycle;
@@ -45,6 +46,7 @@ Future<void> main(List<String> args) async {
   }
   MediaKit.ensureInitialized();
   NativeBridge.init();
+  await NativeBridge.detectTv();
   if (isWindows) {
     await windowManager.ensureInitialized();
     await windowManager.waitUntilReadyToShow(
@@ -151,8 +153,16 @@ class _MiIptvAppState extends State<MiIptvApp> {
       builder: (context, child) {
         final mq = MediaQuery.of(context);
         return MediaQuery(
-          data: mq.copyWith(textScaler: TextScaler.linear(textScale)),
-          child: child!,
+          data: mq.copyWith(
+            textScaler: TextScaler.linear(textScale),
+            // Con mando (Fire TV, Android TV) las flechas arriba/abajo
+            // siempre mueven entre opciones: los deslizadores sólo usan
+            // izquierda/derecha y no atrapan al usuario.
+            navigationMode: NativeBridge.isTv
+                ? NavigationMode.directional
+                : mq.navigationMode,
+          ),
+          child: NativeBridge.isTv ? TvRemote(child: child!) : child!,
         );
       },
       home: const HomePage(),
