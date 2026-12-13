@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_state.dart';
+import '../cloud_sync.dart';
 import '../models.dart';
 import '../parsers.dart';
 import 'common.dart';
+import 'sync_page.dart';
 
 String _ago(DateTime? d) {
   if (d == null) return 'nunca';
@@ -44,22 +46,26 @@ class SourcesPage extends StatelessWidget {
         onPressed: () => showAddSourceMenu(context),
       ),
       body: ListenableBuilder(
-        listenable: app,
+        listenable: Listenable.merge([app, CloudSync.instance]),
         builder: (context, _) {
           if (app.sources.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Todavía no has añadido ninguna lista.',
-                  textAlign: TextAlign.center,
+            return ListView(
+              children: const [
+                _SyncTile(),
+                Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'Todavía no has añadido ninguna lista.',
+                    textAlign: TextAlign.center,
+                  ),
                 ),
-              ),
+              ],
             );
           }
           return ListView(
             padding: const EdgeInsets.only(bottom: 88),
             children: [
+              const _SyncTile(),
               if (app.refreshStatus.isNotEmpty)
                 ListTile(
                   leading: const SizedBox(
@@ -341,143 +347,187 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
             SingleActivator(LogicalKeyboardKey.arrowUp): PreviousFocusIntent(),
           },
           child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            TextField(
-              controller: _name,
-                textInputAction: TextInputAction.next,
-              decoration: const InputDecoration(
-                labelText: 'Nombre de la lista (opcional)',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 16),
-            if (type == SourceType.m3uUrl)
+            padding: const EdgeInsets.all(16),
+            children: [
               TextField(
-                controller: _url,
+                controller: _name,
                 textInputAction: TextInputAction.next,
-                keyboardType: TextInputType.url,
                 decoration: const InputDecoration(
-                  labelText: 'Enlace de la lista M3U',
-                  hintText: 'https://…/lista.m3u',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            if (type == SourceType.m3uFile) ...[
-              OutlinedButton.icon(
-                icon: const Icon(Icons.folder_open),
-                label: Text(
-                  _fileName ??
-                      (widget.existing != null
-                          ? 'Sustituir por otro archivo'
-                          : 'Elegir archivo M3U'),
-                ),
-                onPressed: _pickFile,
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'El archivo se copia dentro de la aplicación, así que puedes borrarlo después. '
-                'Para cambiar su contenido, edita la lista y elige el archivo nuevo.',
-              ),
-            ],
-            if (type == SourceType.xtream) ...[
-              TextField(
-                controller: _server,
-                textInputAction: TextInputAction.next,
-                keyboardType: TextInputType.url,
-                onChanged: _maybeExtractXtream,
-                decoration: const InputDecoration(
-                  labelText: 'Servidor',
-                  hintText: 'http://servidor.com:8080',
-                  helperText: 'También puedes pegar aquí el enlace completo con username y password',
+                  labelText: 'Nombre de la lista (opcional)',
                   border: OutlineInputBorder(),
                 ),
               ),
               const SizedBox(height: 16),
-              TextField(
-                controller: _user,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(
-                  labelText: 'Usuario',
-                  border: OutlineInputBorder(),
+              if (type == SourceType.m3uUrl)
+                TextField(
+                  controller: _url,
+                  textInputAction: TextInputAction.next,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: 'Enlace de la lista M3U',
+                    hintText: 'https://…/lista.m3u',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _pass,
-                textInputAction: TextInputAction.next,
-                obscureText: !_showPass,
-                decoration: InputDecoration(
-                  labelText: 'Contraseña',
-                  border: const OutlineInputBorder(),
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _showPass ? Icons.visibility_off : Icons.visibility,
+              if (type == SourceType.m3uFile) ...[
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.folder_open),
+                  label: Text(
+                    _fileName ??
+                        (widget.existing != null
+                            ? 'Sustituir por otro archivo'
+                            : 'Elegir archivo M3U'),
+                  ),
+                  onPressed: _pickFile,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'El archivo se copia dentro de la aplicación, así que puedes borrarlo después. '
+                  'Para cambiar su contenido, edita la lista y elige el archivo nuevo.',
+                ),
+              ],
+              if (type == SourceType.xtream) ...[
+                TextField(
+                  controller: _server,
+                  textInputAction: TextInputAction.next,
+                  keyboardType: TextInputType.url,
+                  onChanged: _maybeExtractXtream,
+                  decoration: const InputDecoration(
+                    labelText: 'Servidor',
+                    hintText: 'http://servidor.com:8080',
+                    helperText: 'También puedes pegar aquí el enlace completo con username y password',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _user,
+                  textInputAction: TextInputAction.next,
+                  decoration: const InputDecoration(
+                    labelText: 'Usuario',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _pass,
+                  textInputAction: TextInputAction.next,
+                  obscureText: !_showPass,
+                  decoration: InputDecoration(
+                    labelText: 'Contraseña',
+                    border: const OutlineInputBorder(),
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _showPass ? Icons.visibility_off : Icons.visibility,
+                      ),
+                      onPressed: () => setState(() => _showPass = !_showPass),
                     ),
-                    onPressed: () => setState(() => _showPass = !_showPass),
                   ),
                 ),
+                const SizedBox(height: 16),
+                DropdownButtonFormField<String>(
+                  initialValue: _output,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Formato de emisión',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'ts',
+                      child: Text('MPEG-TS (.ts), recomendado'),
+                    ),
+                    DropdownMenuItem(value: 'm3u8', child: Text('HLS (.m3u8)')),
+                  ],
+                  onChanged: (v) => setState(() => _output = v ?? 'ts'),
+                ),
+              ],
+              const SizedBox(height: 24),
+              Text(
+                'Guía de programación (EPG)',
+                style: Theme.of(context).textTheme.titleMedium,
               ),
-              const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                initialValue: _output,
-                isExpanded: true,
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Usar la guía incluida en la lista'),
+                subtitle: Text(
+                  type == SourceType.xtream
+                      ? 'Se descarga del propio servidor'
+                      : 'Si la lista indica un enlace de guía (url-tvg)',
+                ),
+                value: _useIncludedEpg,
+                onChanged: (v) => setState(() => _useIncludedEpg = v),
+              ),
+              TextField(
+                controller: _epg,
+                textInputAction: TextInputAction.next,
+                keyboardType: TextInputType.url,
                 decoration: const InputDecoration(
-                  labelText: 'Formato de emisión',
+                  labelText: 'Enlace XMLTV adicional (opcional)',
+                  hintText: 'https://…/guia.xml o .xml.gz',
                   border: OutlineInputBorder(),
                 ),
-                items: const [
-                  DropdownMenuItem(
-                    value: 'ts',
-                    child: Text('MPEG-TS (.ts), recomendado'),
-                  ),
-                  DropdownMenuItem(value: 'm3u8', child: Text('HLS (.m3u8)')),
-                ],
-                onChanged: (v) => setState(() => _output = v ?? 'ts'),
+              ),
+              const SizedBox(height: 24),
+              FilledButton.icon(
+                icon: _busy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.check),
+                label: Text(_busy ? 'Cargando canales…' : 'Guardar y cargar'),
+                onPressed: _busy ? null : _save,
               ),
             ],
-            const SizedBox(height: 24),
-            Text(
-              'Guía de programación (EPG)',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Usar la guía incluida en la lista'),
-              subtitle: Text(
-                type == SourceType.xtream
-                    ? 'Se descarga del propio servidor'
-                    : 'Si la lista indica un enlace de guía (url-tvg)',
-              ),
-              value: _useIncludedEpg,
-              onChanged: (v) => setState(() => _useIncludedEpg = v),
-            ),
-            TextField(
-              controller: _epg,
-                textInputAction: TextInputAction.next,
-              keyboardType: TextInputType.url,
-              decoration: const InputDecoration(
-                labelText: 'Enlace XMLTV adicional (opcional)',
-                hintText: 'https://…/guia.xml o .xml.gz',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              icon: _busy
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(Icons.check),
-              label: Text(_busy ? 'Cargando canales…' : 'Guardar y cargar'),
-              onPressed: _busy ? null : _save,
-            ),
-          ],
-        ),
+          ),
         ),
       ),
+    );
+  }
+}
+
+/// Aviso arriba de "Mis listas": si están sincronizadas con Google Drive o
+/// cómo conectarlo para tenerlas en todos los aparatos.
+class _SyncTile extends StatelessWidget {
+  const _SyncTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final sync = CloudSync.instance;
+    final String sub;
+    if (!sync.connected) {
+      sub =
+          'Conecta Google Drive y lo que añadas o cambies aquí aparecerá solo '
+          'en el móvil, el PC, el Fire Stick y la tele.';
+    } else if (sync.lastError.isNotEmpty) {
+      sub = 'No se pudo sincronizar: ${sync.lastError}';
+    } else if (sync.busy) {
+      sub = 'Sincronizando…';
+    } else {
+      sub =
+          'Lo que cambies aquí aparece solo en tus otros aparatos '
+          '(${sync.account}).';
+    }
+    return ListTile(
+      leading: Icon(
+        !sync.connected
+            ? Icons.cloud_off
+            : sync.lastError.isNotEmpty
+            ? Icons.cloud_off
+            : Icons.cloud_done,
+      ),
+      title: Text(
+        sync.connected
+            ? 'Sincronizadas en todos tus aparatos'
+            : 'Tener estas listas en todos tus aparatos',
+      ),
+      subtitle: Text(sub),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () =>
+          Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => const SyncPage())),
     );
   }
 }

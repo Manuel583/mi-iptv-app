@@ -159,6 +159,8 @@
             self.state.account = emailFromIdToken(r.json.id_token) || 'tu cuenta de Google';
             self.state.lastSync = 0;
             self.state.remoteId = '';
+            self.state.remoteModified = '';
+            self.state.lastRemote = null;
             self._save();
             return resolve(true);
           }
@@ -229,7 +231,7 @@
     return this._drive('GET', 'https://www.googleapis.com/drive/v3/files?spaces=drive&orderBy=modifiedTime%20desc&fields=files(id,modifiedTime)&q=' + q)
       .then(function (r) {
         var f = (r.json && r.json.files) || [];
-        return f.length ? { id: f[0].id, modified: Date.parse(f[0].modifiedTime) } : null;
+        return f.length ? { id: f[0].id, modified: String(f[0].modifiedTime) } : null;
       });
   };
 
@@ -251,56 +253,190 @@
       .then(function (r) { self.state.remoteId = r.json.id; self._save(); });
   };
 
-  /**
-   * Trae los cambios de Drive. Devuelve true si cambió la configuración
-   * (hay que volver a descargar los canales).
-   */
-  Sync.prototype.pull = function (force) {
-    var self = this;
-    if (!this.connected()) return Promise.resolve(false);
-    return this._remoteInfo().then(function (info) {
-      if (!info) {
-        // Todavía no hay nada en Drive: subir lo de la tele.
-        return self.push().then(function () { return false; });
-      }
-      self.state.remoteId = info.id;
-      if (!force && self.state.lastSync && info.modified <= self.state.lastSync) return false;
-      return self._download(info.id).then(function (text) {
-        var j = JSON.parse(text);
-        if (!j || j.app !== 'mi-iptv') return false;
-        var keep = self.store.settings.lastChannelKey;
-        self.store.importConfig(text);
-        self.store.settings.lastChannelKey = keep;
-        self.store.save();
-        self.state.lastRemote = j;
-        self.state.lastSync = Date.now();
-        self._save();
-        return true;
-      });
+  function clone(o) { return o == null ? o : JSON.parse(JSON.stringify(o)); }
+
+  function sorted(v) {
+    if (Array.isArray(v)) return v.map(sorted);
+    if (v && typeof v === 'object') {
+      var out = {};
+      Object.keys(v).sort().forEach(function (k) { out[k] = sorted(v[k]); });
+      return out;
+    }
+    return v;
+  }
+  function same(a, b) { return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b)); }
+  function byId(list) {
+    var out = {};
+    var order = [];
+    (list || []).forEach(function (s) {
+      if (s && s.id != null) { out[String(s.id)] = s; order.push(String(s.id)); }
     });
+    return { map: out, order: order };
+  }
+  function has(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
+
+  /**
+   * Mezcla lista a lista y ajuste a ajuste (igual que lib/sync_merge.dart):
+   * gana el aparato que cambió cada cosa desde la última vez que se
+   * sincronizó. Si no hay base (primera vez), gana Drive pero no se pierden
+   * las listas que solo tenga este aparato.
+   */
+  function mergePayloads(base, local, remote) {
+    var first = !base;
+    var b = base || {};
+    var out = clone(remote);
+    out.app = 'mi-iptv';
+    out.version = remote.version || local.version || 1;
+    ['settings', 'custom'].forEach(function (part) {
+      var bm = b[part] || {};
+      var lm = local[part] || {};
+      var merged = clone(remote[part] || {});
+      for (var k in lm) {
+        if (has(lm, k) && !first && !same(lm[k], bm[k])) merged[k] = clone(lm[k]);
+      }
+      out[part] = merged;
+    });
+    var bs = byId(b.sources).map;
+    var ls = byId(local.sources);
+    var rs = byId(remote.sources);
+    var bf = b.files || {};
+    var lf = local.files || {};
+    var rf = remote.files || {};
+    var sources = [];
+    var files = {};
+    function take(id, fromLocal) {
+      sources.push(clone(fromLocal ? ls.map[id] : rs.map[id]));
+      var f = fromLocal ? lf[id] : rf[id];
+      if (f == null) f = fromLocal ? rf[id] : lf[id];
+      if (f != null) files[id] = f;
+    }
+    var order = rs.order.concat(ls.order.filter(function (id) { return !has(rs.map, id); }));
+    order.forEach(function (id) {
+      var inB = has(bs, id);
+      var inL = has(ls.map, id);
+      var inR = has(rs.map, id);
+      var localChanged = inL && (!inB || !same(ls.map[id], bs[id]) || !same(lf[id], bf[id]));
+      var remoteChanged = inR && (!inB || !same(rs.map[id], bs[id]));
+      if (inL && inR) take(id, localChanged && !first);
+      else if (inR) { if (first || !inB || remoteChanged) take(id, false); }
+      else if (inL) { if (first || !inB || localChanged) take(id, true); }
+    });
+    out.sources = sources;
+    out.files = files;
+    return out;
+  }
+
+  Sync.mergePayloads = mergePayloads;
+
+  function strip(p) {
+    var c = clone(p) || {};
+    delete c.updatedAt;
+    delete c.device;
+    return c;
+  }
+
+  function sourcesKey(p) {
+    return JSON.stringify(sorted({ s: (p && p.sources) || [], f: (p && p.files) || {} }));
+  }
+
+  /** Lo que la tele tiene ahora, en el mismo formato que el archivo de Drive. */
+  Sync.prototype._localPayload = function () {
+    var base = this.state.lastRemote ? strip(this.state.lastRemote) : null;
+    var out = mergeForUpload(base, this.store.configJson());
+    var st = this.store.storage;
+    (out.sources || []).forEach(function (s) {
+      if (out.files[s.id] == null && st) {
+        var f = null;
+        try { f = st.getItem('mi-iptv-file-' + s.id); } catch (e) { f = null; }
+        if (f != null) out.files[s.id] = f;
+      }
+    });
+    return out;
   };
 
-  /** Sube los cambios hechos en la tele (favoritos, ocultos, idioma…). */
-  Sync.prototype.push = function () {
+  /**
+   * Sincroniza en los dos sentidos. Devuelve 'lists' si cambiaron las listas
+   * de la tele (hay que volver a descargar canales), 'other' si solo cambió
+   * algo más (favoritos, nombres…) o '' si no cambió nada aquí.
+   */
+  Sync.prototype.sync = function (force) {
     var self = this;
-    if (!this.connected()) return Promise.resolve();
-    var data = mergeForUpload(this.state.lastRemote, this.store.configJson());
-    if (this.state.lastRemote) {
-      var prev = JSON.parse(JSON.stringify(this.state.lastRemote));
-      delete prev.updatedAt;
-      delete prev.device;
-      if (JSON.stringify(mergeForUpload(prev, this.store.configJson())) === JSON.stringify(prev)) {
-        return Promise.resolve();
-      }
-    }
-    data.updatedAt = new Date().toISOString();
-    data.device = 'tele';
-    return this._upload(data).then(function () {
-      self.state.lastRemote = data;
-      self.state.lastSync = Date.now();
-      self._save();
+    if (!this.connected()) return Promise.resolve('');
+    if (this._running) { this._again = true; return this._running; }
+    var result = '';
+    this._running = this._remoteInfo().then(function (info) {
+      var base = self.state.lastRemote ? strip(self.state.lastRemote) : null;
+      var needDownload = info && (force || !base || info.modified !== self.state.remoteModified);
+      return (needDownload ? self._download(info.id).then(function (t) {
+        var j = null;
+        try { j = JSON.parse(t); } catch (e) { j = null; }
+        return j && j.app === 'mi-iptv' ? strip(j) : null;
+      }) : Promise.resolve(null)).then(function (remote) {
+        if (info) self.state.remoteId = info.id;
+        var local = self._localPayload();
+        var remoteData = remote || base;
+        var merged = remoteData ? mergePayloads(force ? null : base, local, remoteData) : local;
+        if (!same(merged, local)) {
+          var listsChanged = sourcesKey(merged) !== sourcesKey(local);
+          var keep = clone(self.store.settings) || {};
+          if (listsChanged) {
+            self.store.importConfig(merged);
+          } else {
+            var cur = self.store.configJson();
+            self.store._applyConfig({ settings: merged.settings, custom: merged.custom, sources: cur.sources });
+            self.store.rebuild();
+          }
+          // Lo que es solo de la tele (último canal, etc.) se queda como estaba.
+          for (var k in keep) {
+            if (has(keep, k) && !has(merged.settings, k) && (k !== 'lastRefresh' || !listsChanged)) self.store.settings[k] = keep[k];
+          }
+          self._applying = true;
+          try { self.store.save(); } finally { self._applying = false; }
+          result = listsChanged ? 'lists' : 'other';
+        }
+        var upload = !info || !remoteData || !same(merged, remoteData);
+        var done = function () {
+          self.state.lastRemote = merged;
+          self.state.lastSync = Date.now();
+          self._save();
+        };
+        if (!upload) {
+          if (info) self.state.remoteModified = info.modified;
+          done();
+          return;
+        }
+        var data = clone(merged);
+        data.updatedAt = new Date().toISOString();
+        data.device = 'tele';
+        return self._upload(data).then(function () { return self._remoteInfo(); }).then(function (after) {
+          if (after) self.state.remoteModified = after.modified;
+          done();
+        });
+      });
+    }).then(function () {
+      self._running = null;
+      if (self._again) { self._again = false; return self.sync(false).then(function (r) { return result || r; }); }
+      return result;
+    }, function (err) {
+      self._running = null;
+      self._again = false;
+      throw err;
     });
+    return this._running;
   };
+
+  /** Trae los cambios de Drive. Devuelve true si cambiaron las listas. */
+  Sync.prototype.pull = function (force) {
+    return this.sync(force).then(function (r) { return r === 'lists'; });
+  };
+
+  /** Sube los cambios hechos en la tele (favoritos, ocultos, listas…). */
+  Sync.prototype.push = function () {
+    return this.sync(false).then(function () {});
+  };
+
+  /** true mientras la tele aplica lo que llega de Drive (no volver a subir). */
+  Sync.prototype.applying = function () { return !!this._applying; };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = Sync;
   else root.MiSync = Sync;

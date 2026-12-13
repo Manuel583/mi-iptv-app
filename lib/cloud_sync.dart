@@ -18,6 +18,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import 'app_state.dart';
+import 'sync_merge.dart';
 
 /// El identificador del permiso de Google se añade al compilar (secretos de
 /// GitHub GOOGLE_CLIENT_ID y GOOGLE_CLIENT_SECRET) o se escribe en Ajustes.
@@ -48,6 +49,7 @@ class CloudSync extends ChangeNotifier {
 
   final http.Client _http = http.Client();
   File? _file;
+  File? _baseFile;
 
   // Datos guardados sólo en este aparato (nunca se sincronizan).
   String clientId = '';
@@ -56,6 +58,10 @@ class CloudSync extends ChangeNotifier {
   String account = '';
   String _remoteId = '';
   String _lastHash = '';
+  // Fecha (según Google) de la última versión de Drive que vio este aparato.
+  String _remoteModified = '';
+  // Lo último que este aparato y Drive tenían en común (para mezclar).
+  Map<String, dynamic>? _base;
   DateTime? lastSync;
   String lastError = '';
   bool busy = false;
@@ -65,6 +71,7 @@ class CloudSync extends ChangeNotifier {
   Timer? _pushTimer;
   Timer? _pullTimer;
   bool _applying = false;
+  bool _again = false;
 
   String get effectiveClientId =>
       clientId.isNotEmpty ? clientId : _builtInClientId;
@@ -90,8 +97,14 @@ class CloudSync extends ChangeNotifier {
         account = (j['account'] ?? '') as String;
         _remoteId = (j['remoteId'] ?? '') as String;
         _lastHash = (j['lastHash'] ?? '') as String;
+        _remoteModified = (j['remoteModified'] ?? '') as String;
         final t = j['lastSync'];
         lastSync = t is String ? DateTime.tryParse(t) : null;
+      }
+      _baseFile = File('${d.path}/google-base.json');
+      if (await _baseFile!.exists()) {
+        final b = jsonDecode(await _baseFile!.readAsString());
+        if (b is Map) _base = Map<String, dynamic>.from(b);
       }
     } catch (e) {
       debugPrint('google.json: $e');
@@ -113,9 +126,15 @@ class CloudSync extends ChangeNotifier {
           'account': account,
           'remoteId': _remoteId,
           'lastHash': _lastHash,
+          'remoteModified': _remoteModified,
           'lastSync': lastSync?.toIso8601String(),
         }),
       );
+      if (_base != null) {
+        await _baseFile?.writeAsString(jsonEncode(_base));
+      } else if (await _baseFile?.exists() ?? false) {
+        await _baseFile!.delete();
+      }
     } catch (_) {}
   }
 
@@ -187,6 +206,8 @@ class CloudSync extends ChangeNotifier {
             'tu cuenta de Google';
         _remoteId = '';
         _lastHash = '';
+        _remoteModified = '';
+        _base = null;
         await _save();
         _startTimers();
         notifyListeners();
@@ -211,6 +232,8 @@ class CloudSync extends ChangeNotifier {
     _accessToken = null;
     _remoteId = '';
     _lastHash = '';
+    _remoteModified = '';
+    _base = null;
     lastSync = null;
     _pullTimer?.cancel();
     _pushTimer?.cancel();
@@ -290,7 +313,7 @@ class CloudSync extends ChangeNotifier {
   };
 
   /// Busca el archivo en Drive: (id, fecha de modificación).
-  Future<(String, DateTime)?> _remoteInfo() async {
+  Future<(String, String)?> _remoteInfo() async {
     final uri = Uri.https('www.googleapis.com', '/drive/v3/files', {
       'spaces': 'drive',
       'q': "name = '$_fileName' and trashed = false",
@@ -304,7 +327,7 @@ class CloudSync extends ChangeNotifier {
     final files = (jsonDecode(r.body) as Map)['files'] as List;
     if (files.isEmpty) return null;
     final f = files.first as Map;
-    return (f['id'] as String, DateTime.parse(f['modifiedTime'] as String));
+    return (f['id'] as String, f['modifiedTime'] as String);
   }
 
   Future<Map<String, dynamic>?> _download(String id) async {
@@ -339,7 +362,8 @@ class CloudSync extends ChangeNotifier {
     const boundary = 'mi-iptv-limite';
     final meta = jsonEncode({
       'name': _fileName,
-      'description': 'Configuración de Mi IPTV (listas, favoritos y ajustes). '
+      'description':
+          'Configuración de Mi IPTV (listas, favoritos y ajustes). '
           'No la borres si quieres seguir sincronizando tus aparatos.',
     });
     final multipart = <int>[
@@ -371,13 +395,15 @@ class CloudSync extends ChangeNotifier {
 
   void _startTimers() {
     _pullTimer?.cancel();
-    _pullTimer = Timer.periodic(const Duration(minutes: 15), (_) => syncNow());
+    // Mirar si hay cambios en Drive es una consulta muy pequeña, así que se
+    // hace cada minuto: lo que cambies en otro aparato llega casi enseguida.
+    _pullTimer = Timer.periodic(const Duration(minutes: 1), (_) => syncNow());
   }
 
   void _schedulePush() {
     if (!connected || _applying) return;
     _pushTimer?.cancel();
-    _pushTimer = Timer(const Duration(seconds: 20), () => syncNow());
+    _pushTimer = Timer(const Duration(seconds: 3), () => syncNow());
   }
 
   /// Llamar al volver a la app.
@@ -385,59 +411,69 @@ class CloudSync extends ChangeNotifier {
     if (connected) unawaited(syncNow());
   }
 
-  /// Compara con Drive: si allí hay cambios más nuevos, los aplica; si los
-  /// nuevos son los de este aparato, los sube.
+  /// Compara con Drive y mezcla: lo cambiado en otros aparatos se aplica
+  /// aquí y lo cambiado aquí se sube, lista a lista.
   Future<void> syncNow({bool preferRemote = false}) async {
-    if (!connected || busy) return;
+    if (!connected) return;
+    if (busy) {
+      _again = true;
+      return;
+    }
     busy = true;
     lastError = '';
     notifyListeners();
     try {
       final local = await app.syncPayload();
       final localHash = payloadHash(local);
+      final localChanged = localHash != _lastHash;
       final info = await _remoteInfo();
       Map<String, dynamic>? remote;
       if (info != null) {
         _remoteId = info.$1;
-        if (lastSync == null || info.$2.isAfter(lastSync!) || preferRemote) {
+        if (preferRemote || info.$2 != _remoteModified || _base == null) {
           remote = await _download(info.$1);
+          if (remote?['app'] != 'mi-iptv') remote = null;
         }
       }
-      final localChanged = localHash != _lastHash;
-      if (remote != null && remote['app'] == 'mi-iptv') {
-        final remoteHash = payloadHash(remote);
-        if (remoteHash != localHash) {
-          // Gana el cambio más reciente.
-          final rt = DateTime.tryParse('${remote['updatedAt'] ?? ''}');
-          final lt = app.lastUserChange;
-          final remoteWins =
-              preferRemote ||
-              !localChanged ||
-              (rt != null && (lt == null || rt.isAfter(lt)));
-          if (remoteWins) {
-            _applying = true;
-            try {
-              await app.applySyncPayload(remote);
-            } finally {
-              _applying = false;
-            }
-            _lastHash = payloadHash(await app.syncPayload());
-          } else {
-            await _upload({
-              ...local,
-              'updatedAt': (lt ?? DateTime.now()).toIso8601String(),
-            });
-            _lastHash = localHash;
-          }
+      if (remote == null && info != null && !localChanged) {
+        // Nada nuevo en ningún lado.
+      } else {
+        final remoteData = remote ?? _base;
+        Map<String, dynamic> merged;
+        if (remoteData == null) {
+          merged = local;
         } else {
-          _lastHash = localHash;
+          merged = mergePayloads(
+            preferRemote ? null : _base,
+            local,
+            remoteData,
+          );
         }
-      } else if (localChanged || info == null) {
-        await _upload({
-          ...local,
-          'updatedAt': (app.lastUserChange ?? DateTime.now()).toIso8601String(),
-        });
-        _lastHash = localHash;
+        final mergedHash = payloadHash(merged);
+        if (mergedHash != localHash) {
+          _applying = true;
+          try {
+            await app.applySyncPayload(merged);
+          } finally {
+            _applying = false;
+          }
+        }
+        final now = await app.syncPayload();
+        final nowHash = payloadHash(now);
+        if (info == null ||
+            remoteData == null ||
+            nowHash != payloadHash(remoteData)) {
+          await _upload({
+            ...now,
+            'updatedAt': DateTime.now().toIso8601String(),
+          });
+          final after = await _remoteInfo();
+          if (after != null) _remoteModified = after.$2;
+        } else if (info.$2.isNotEmpty) {
+          _remoteModified = info.$2;
+        }
+        _base = now;
+        _lastHash = nowHash;
       }
       lastSync = DateTime.now();
       await _save();
@@ -447,6 +483,10 @@ class CloudSync extends ChangeNotifier {
     } finally {
       busy = false;
       notifyListeners();
+    }
+    if (_again) {
+      _again = false;
+      unawaited(syncNow());
     }
   }
 }
