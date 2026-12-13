@@ -1,8 +1,9 @@
 // Sincronización de la configuración con el Google Drive del usuario.
 //
-// | Se guarda un único archivo (mi-iptv.json) en la carpeta privada de la app
-//   dentro de Drive ("appDataFolder"): no aparece entre tus archivos y
-//   ninguna otra app puede leerlo.
+// | Se guarda un único archivo (mi-iptv.json) en tu Google Drive. La app sólo
+//   tiene permiso para ver los archivos que ella misma crea ("drive.file"):
+//   no puede leer nada más de tu Drive. (Google ya no admite la carpeta
+//   privada "appDataFolder" con el método de entrada para televisores.)
 // | Para entrar se usa el método de Google para televisores: la app muestra
 //   un código y lo escribes en google.com/device desde el móvil o el PC.
 //   Así funciona igual en el móvil, en Windows y en la tele.
@@ -23,7 +24,7 @@ import 'app_state.dart';
 const _builtInClientId = String.fromEnvironment('GOOGLE_CLIENT_ID');
 const _builtInClientSecret = String.fromEnvironment('GOOGLE_CLIENT_SECRET');
 
-const _scope = 'https://www.googleapis.com/auth/drive.appdata';
+const _scope = 'https://www.googleapis.com/auth/drive.file';
 const _fileName = 'mi-iptv.json';
 
 class DeviceCode {
@@ -291,8 +292,8 @@ class CloudSync extends ChangeNotifier {
   /// Busca el archivo en Drive: (id, fecha de modificación).
   Future<(String, DateTime)?> _remoteInfo() async {
     final uri = Uri.https('www.googleapis.com', '/drive/v3/files', {
-      'spaces': 'appDataFolder',
-      'q': "name = '$_fileName'",
+      'spaces': 'drive',
+      'q': "name = '$_fileName' and trashed = false",
       'fields': 'files(id,modifiedTime)',
       'orderBy': 'modifiedTime desc',
     });
@@ -338,7 +339,8 @@ class CloudSync extends ChangeNotifier {
     const boundary = 'mi-iptv-limite';
     final meta = jsonEncode({
       'name': _fileName,
-      'parents': ['appDataFolder'],
+      'description': 'Configuración de Mi IPTV (listas, favoritos y ajustes). '
+          'No la borres si quieres seguir sincronizando tus aparatos.',
     });
     final multipart = <int>[
       ...utf8.encode(

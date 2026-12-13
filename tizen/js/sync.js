@@ -7,7 +7,7 @@
   // Se rellenan al compilar con los secretos del repositorio de GitHub.
   var BUILT_IN_ID = '__GOOGLE_CLIENT_ID__';
   var BUILT_IN_SECRET = '__GOOGLE_CLIENT_SECRET__';
-  var SCOPE = 'https://www.googleapis.com/auth/drive.appdata openid email';
+  var SCOPE = 'https://www.googleapis.com/auth/drive.file openid email';
   var FILE_NAME = 'mi-iptv.json';
   var KEY = 'mi-iptv-google';
 
@@ -225,8 +225,8 @@
   };
 
   Sync.prototype._remoteInfo = function () {
-    var q = encodeURIComponent("name = '" + FILE_NAME + "'");
-    return this._drive('GET', 'https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=modifiedTime%20desc&fields=files(id,modifiedTime)&q=' + q)
+    var q = encodeURIComponent("name = '" + FILE_NAME + "' and trashed = false");
+    return this._drive('GET', 'https://www.googleapis.com/drive/v3/files?spaces=drive&orderBy=modifiedTime%20desc&fields=files(id,modifiedTime)&q=' + q)
       .then(function (r) {
         var f = (r.json && r.json.files) || [];
         return f.length ? { id: f[0].id, modified: Date.parse(f[0].modifiedTime) } : null;
@@ -245,7 +245,7 @@
     }
     var b = 'mi-iptv-limite';
     var multi = '--' + b + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' +
-      JSON.stringify({ name: FILE_NAME, parents: ['appDataFolder'] }) + '\r\n--' + b +
+      JSON.stringify({ name: FILE_NAME }) + '\r\n--' + b +
       '\r\nContent-Type: application/json\r\n\r\n' + body + '\r\n--' + b + '--';
     return this._drive('POST', 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', multi, 'multipart/related; boundary=' + b)
       .then(function (r) { self.state.remoteId = r.json.id; self._save(); });

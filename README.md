@@ -119,7 +119,7 @@ Toca un programa de la guía y pulsa **Grabar**. Se graba aunque la app esté ce
 
 ### Sincronizar con Google Drive (móvil, PC y tele)
 
-Ajustes > **Sincronizar con Google Drive** > Conectar. La app muestra un código: abre google.com/device en el móvil o el PC, escríbelo y acepta. Desde ese momento, tus listas, favoritos, carpetas, nombres y ajustes pasan solos entre aparatos (cada 15 minutos y al abrir la app). Se guarda en una carpeta privada de tu Drive que no aparece entre tus archivos. Lo propio de cada aparato (aceleración, imagen flotante, grabaciones) no se comparte.
+Ajustes > **Sincronizar con Google Drive** > Conectar. La app muestra un código: abre google.com/device en el móvil o el PC, escríbelo y acepta. Desde ese momento, tus listas, favoritos, carpetas, nombres y ajustes pasan solos entre aparatos (cada 15 minutos y al abrir la app). Se guarda en un archivo llamado mi-iptv.json en tu Drive (no lo borres). La app solo tiene permiso para ver los archivos que ella misma crea. Lo propio de cada aparato (aceleración, imagen flotante, grabaciones) no se comparte.
 
 **Una sola vez: crear el permiso de Google (gratis, unos 15 minutos)**
 

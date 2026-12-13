@@ -1255,7 +1255,17 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   void _scheduleHide() {
     _hideTimer?.cancel();
     _hideTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted) setState(() => _controls = false);
+      if (!mounted) return;
+      // Con mando: si el foco estaba en un botón que va a desaparecer,
+      // devolverlo al vídeo para que las flechas sigan cambiando de canal.
+      if (NativeBridge.isTv && _focus.hasFocus && !_focus.hasPrimaryFocus) {
+        if (_scaffoldKey.currentState?.isEndDrawerOpen ?? false) {
+          _scheduleHide();
+          return;
+        }
+        _focus.requestFocus();
+      }
+      setState(() => _controls = false);
     });
   }
 
@@ -1434,7 +1444,45 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       }
       _showUnlockHint();
     }
+    if (NativeBridge.isTv && !_focus.hasPrimaryFocus) {
+      // Mando de la tele con el foco en un botón de los controles o en la
+      // lista de canales: las flechas y OK se mueven por ellos.
+      if (k == LogicalKeyboardKey.goBack || k == LogicalKeyboardKey.escape) {
+        if (_scaffoldKey.currentState?.isEndDrawerOpen ?? false) {
+          return KeyEventResult.ignored;
+        }
+        _focus.requestFocus();
+        setState(() => _controls = false);
+        return KeyEventResult.handled;
+      }
+      if (k == LogicalKeyboardKey.arrowUp ||
+          k == LogicalKeyboardKey.arrowDown ||
+          k == LogicalKeyboardKey.arrowLeft ||
+          k == LogicalKeyboardKey.arrowRight ||
+          k == LogicalKeyboardKey.select ||
+          k == LogicalKeyboardKey.enter) {
+        _showControls();
+        return KeyEventResult.ignored;
+      }
+    }
     _showControls();
+    if (NativeBridge.isTv &&
+        (k == LogicalKeyboardKey.select ||
+            k == LogicalKeyboardKey.enter ||
+            k == LogicalKeyboardKey.gameButtonA)) {
+      // OK en el vídeo: saca los controles y pone el foco en el primer
+      // botón para poder elegir audio, subtítulos, grabar...
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _focus.hasPrimaryFocus) _focus.nextFocus();
+      });
+      return KeyEventResult.handled;
+    }
+    if (k == LogicalKeyboardKey.contextMenu ||
+        k == LogicalKeyboardKey.keyL) {
+      // Botón de menú (tres rayas) del mando: lista de canales.
+      _scaffoldKey.currentState?.openEndDrawer();
+      return KeyEventResult.handled;
+    }
     if (k == LogicalKeyboardKey.keyB) {
       if (!_mini) _lock();
     } else if (k == LogicalKeyboardKey.arrowDown ||
@@ -1480,8 +1528,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _cycleSubtitles();
     } else if (k == LogicalKeyboardKey.keyP) {
       _toggleMini();
-    } else if (k == LogicalKeyboardKey.keyL) {
-      _scaffoldKey.currentState?.openEndDrawer();
     } else if (k == LogicalKeyboardKey.escape) {
       if (_mini) {
         _toggleMini();

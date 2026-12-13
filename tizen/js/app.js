@@ -1154,8 +1154,8 @@
   function openSync() {
     var items = [{
       type: 'text',
-      html: 'Tus listas, favoritos, carpetas y nombres se guardan en una carpeta privada de tu Google Drive ' +
-        'y pasan solos entre el móvil, el ordenador y la tele. No aparece entre tus archivos.'
+      html: 'Tus listas, favoritos, carpetas y nombres se guardan en un archivo (mi-iptv.json) de tu Google Drive ' +
+        'y pasan solos entre el móvil, el ordenador y la tele. La app solo puede ver ese archivo.'
     }];
     if (sync.connected()) {
       items.push({ type: 'text', html: 'Conectado con <b>' + esc(sync.account()) + '</b>.' });
