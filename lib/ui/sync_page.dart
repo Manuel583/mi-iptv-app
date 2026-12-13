@@ -167,9 +167,9 @@ class _SyncPageState extends State<SyncPage> {
               const Padding(
                 padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
                 child: Text(
-                  'Tus listas, favoritos, carpetas, nombres y ajustes se guardan en una carpeta privada '
-                  'de tu Google Drive y pasan solos al móvil, al ordenador y a la tele. '
-                  'No aparece entre tus archivos y sólo esta app puede leerla.',
+                  'Tus listas, favoritos, carpetas, nombres y ajustes se guardan en un archivo '
+                  '(mi-iptv.json) de tu Google Drive y pasan solos al móvil, al ordenador y a la tele. '
+                  'La app sólo puede ver ese archivo, nada más de tu Drive. No lo borres.',
                 ),
               ),
               if (s.connected) ...[
