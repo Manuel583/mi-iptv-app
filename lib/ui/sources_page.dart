@@ -8,6 +8,7 @@ import '../app_state.dart';
 import '../models.dart';
 import '../parsers.dart';
 import 'common.dart';
+import 'tv_remote.dart';
 
 String _ago(DateTime? d) {
   if (d == null) return 'nunca';
@@ -346,6 +347,7 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
             TextField(
               controller: _name,
                 textInputAction: TextInputAction.next,
+                onEditingComplete: () => TvRemote.next(context),
               decoration: const InputDecoration(
                 labelText: 'Nombre de la lista (opcional)',
                 border: OutlineInputBorder(),
@@ -356,6 +358,7 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
               TextField(
                 controller: _url,
                 textInputAction: TextInputAction.next,
+                onEditingComplete: () => TvRemote.next(context),
                 keyboardType: TextInputType.url,
                 decoration: const InputDecoration(
                   labelText: 'Enlace de la lista M3U',
@@ -384,6 +387,7 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
               TextField(
                 controller: _server,
                 textInputAction: TextInputAction.next,
+                onEditingComplete: () => TvRemote.next(context),
                 keyboardType: TextInputType.url,
                 onChanged: _maybeExtractXtream,
                 decoration: const InputDecoration(
@@ -397,6 +401,7 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
               TextField(
                 controller: _user,
                 textInputAction: TextInputAction.next,
+                onEditingComplete: () => TvRemote.next(context),
                 decoration: const InputDecoration(
                   labelText: 'Usuario',
                   border: OutlineInputBorder(),
@@ -406,6 +411,7 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
               TextField(
                 controller: _pass,
                 textInputAction: TextInputAction.next,
+                onEditingComplete: () => TvRemote.next(context),
                 obscureText: !_showPass,
                 decoration: InputDecoration(
                   labelText: 'Contraseña',
@@ -455,6 +461,7 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
             TextField(
               controller: _epg,
                 textInputAction: TextInputAction.next,
+                onEditingComplete: () => TvRemote.next(context),
               keyboardType: TextInputType.url,
               decoration: const InputDecoration(
                 labelText: 'Enlace XMLTV adicional (opcional)',

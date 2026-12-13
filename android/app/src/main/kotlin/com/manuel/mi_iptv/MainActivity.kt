@@ -2,6 +2,7 @@ package com.manuel.mi_iptv
 
 import android.Manifest
 import android.app.PictureInPictureParams
+import android.app.UiModeManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
@@ -36,6 +37,7 @@ class MainActivity : FlutterActivity() {
         ch.setMethodCallHandler { call, result ->
             when (call.method) {
                 "isPipSupported" -> result.success(pipSupported())
+                "isTv" -> result.success(isTv())
                 "setPipEnabled" -> {
                     pipEnabled = call.argument<Boolean>("enabled") ?: false
                     updatePipParams()
@@ -249,6 +251,19 @@ class MainActivity : FlutterActivity() {
         try {
             stopService(Intent(this, PlaybackService::class.java))
         } catch (_: Exception) {
+        }
+    }
+
+    /** true en Fire TV, Android TV y aparatos que se manejan con mando. */
+    private fun isTv(): Boolean {
+        return try {
+            val ui = getSystemService(UI_MODE_SERVICE) as UiModeManager
+            ui.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+                packageManager.hasSystemFeature("amazon.hardware.fire_tv") ||
+                packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+                !packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+        } catch (_: Exception) {
+            false
         }
     }
 }

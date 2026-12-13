@@ -22,6 +22,14 @@ class NativeBridge {
 
   static bool get isAndroid => !kIsWeb && Platform.isAndroid;
 
+  /// true en Fire TV, Android TV y aparatos sin pantalla táctil (se manejan
+  /// con mando). Se averigua una vez al arrancar con [detectTv].
+  static bool isTv = false;
+
+  static Future<void> detectTv() async {
+    isTv = (await _call<bool>('isTv')) ?? false;
+  }
+
   static void init() {
     if (!isAndroid) return;
     _ch.setMethodCallHandler((call) async {
