@@ -1126,28 +1126,33 @@
   // ------------------------------------------------------------ Google Drive
 
   function schedulePush() {
-    if (!sync || !sync.connected() || pulling) return;
+    if (!sync || !sync.connected() || pulling || sync.applying()) return;
     clearTimeout(pushTimer);
     pushTimer = setTimeout(function () {
-      sync.push().catch(function (err) { toast('No se pudo guardar en Drive: ' + err.message, 6000); });
-    }, 20000);
+      if (pulling) { schedulePush(); return; }
+      pullFromDrive(false, true, true);
+    }, 3000);
   }
 
   /** Trae de Drive lo cambiado en el móvil o el PC y descarga los canales. */
-  function pullFromDrive(force, quiet) {
+  function pullFromDrive(force, quiet, fromTv) {
     if (!sync.connected()) return Promise.resolve();
     pulling = true;
-    return sync.pull(force).then(function (changed) {
-      if (!changed) return;
+    return sync.sync(force).then(function (what) {
+      if (what === 'other') {
+        if (screen === 'browse') renderBrowse();
+        return;
+      }
+      if (what !== 'lists') return;
       if (!quiet) busy('Descargando canales…');
       return store.refreshAll().then(function () {
         busy(null);
         if (screen === 'browse') renderBrowse();
-        toast('Configuración actualizada desde Google Drive');
+        toast('Listas actualizadas desde otro aparato');
       });
     }).catch(function (err) {
       busy(null);
-      if (!quiet) toast('Google Drive: ' + err.message, 6000);
+      if (!quiet || fromTv) toast('Google Drive: ' + err.message, 6000);
     }).then(function () { pulling = false; });
   }
 
@@ -1294,7 +1299,11 @@
     document.addEventListener('keydown', onKey);
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) player.suspend();
-      else player.restore();
+      else {
+        player.restore();
+        // Al volver a la app: traer lo cambiado en otros aparatos.
+        if (sync && sync.connected() && screen !== 'form') pullFromDrive(false, true);
+      }
     });
     tickClock();
     setInterval(tickClock, 15000);
@@ -1313,9 +1322,11 @@
     }, 30 * 60 * 1000);
     // Cambios hechos en el móvil o el PC (Google Drive).
     if (sync.connected()) pullFromDrive(false, !!store.sources.length);
+    // Mirar si hay cambios es una consulta muy pequeña: se hace cada minuto
+    // para que una lista añadida en el PC aparezca enseguida en la tele.
     setInterval(function () {
-      if (screen !== 'form') pullFromDrive(false, true);
-    }, 15 * 60 * 1000);
+      if (screen !== 'form' && screen !== 'player') pullFromDrive(false, true);
+    }, 60 * 1000);
   }
 
   root.MiApp = { store: store, directDownloadUrl: directDownloadUrl };

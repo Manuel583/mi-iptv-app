@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../app_state.dart';
+import '../cloud_sync.dart';
 import '../models.dart';
 import '../parsers.dart';
 import 'common.dart';
+import 'sync_page.dart';
 import 'tv_remote.dart';
 
 String _ago(DateTime? d) {
@@ -45,22 +47,26 @@ class SourcesPage extends StatelessWidget {
         onPressed: () => showAddSourceMenu(context),
       ),
       body: ListenableBuilder(
-        listenable: app,
+        listenable: Listenable.merge([app, CloudSync.instance]),
         builder: (context, _) {
           if (app.sources.isEmpty) {
-            return const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'Todavía no has añadido ninguna lista.',
-                  textAlign: TextAlign.center,
+            return ListView(
+              children: const [
+                _SyncTile(),
+                Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Text(
+                    'Todavía no has añadido ninguna lista.',
+                    textAlign: TextAlign.center,
+                  ),
                 ),
-              ),
+              ],
             );
           }
           return ListView(
             padding: const EdgeInsets.only(bottom: 88),
             children: [
+              const _SyncTile(),
               if (app.refreshStatus.isNotEmpty)
                 ListTile(
                   leading: const SizedBox(
@@ -485,6 +491,50 @@ class _SourceEditorPageState extends State<SourceEditorPage> {
         ),
         ),
       ),
+    );
+  }
+}
+
+/// Aviso arriba de "Mis listas": si están sincronizadas con Google Drive o
+/// cómo conectarlo para tenerlas en todos los aparatos.
+class _SyncTile extends StatelessWidget {
+  const _SyncTile();
+
+  @override
+  Widget build(BuildContext context) {
+    final sync = CloudSync.instance;
+    final String sub;
+    if (!sync.connected) {
+      sub =
+          'Conecta Google Drive y lo que añadas o cambies aquí aparecerá solo '
+          'en el móvil, el PC, el Fire Stick y la tele.';
+    } else if (sync.lastError.isNotEmpty) {
+      sub = 'No se pudo sincronizar: ${sync.lastError}';
+    } else if (sync.busy) {
+      sub = 'Sincronizando…';
+    } else {
+      sub =
+          'Lo que cambies aquí aparece solo en tus otros aparatos '
+          '(${sync.account}).';
+    }
+    return ListTile(
+      leading: Icon(
+        !sync.connected
+            ? Icons.cloud_off
+            : sync.lastError.isNotEmpty
+            ? Icons.cloud_off
+            : Icons.cloud_done,
+      ),
+      title: Text(
+        sync.connected
+            ? 'Sincronizadas en todos tus aparatos'
+            : 'Tener estas listas en todos tus aparatos',
+      ),
+      subtitle: Text(sub),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () =>
+          Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => const SyncPage())),
     );
   }
 }
